@@ -28,34 +28,59 @@ const WardrobeView: React.FC<WardrobeViewProps> = ({ items, onAddItem, onDeleteI
   });
 
   useEffect(() => {
-    const fetchWeatherAndSuggestion = async () => {
+    let isMounted = true;
+    const fetchWeatherAndSuggestion = () => {
       setIsWeatherLoading(true);
-      try {
-        navigator.geolocation.getCurrentPosition(async (position) => {
-          const { latitude, longitude } = position.coords;
-          const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`);
-          const data = await res.json();
-          const current = data.current_weather;
-          
-          setWeather({
-            temp: current.temperature,
-            condition: '当前户外'
-          });
-
-          const weatherDesc = `温度 ${current.temperature}°C`;
-          const aiAdvice = await getWeatherSuggestion(weatherDesc);
-          setSuggestion(aiAdvice);
-          setIsWeatherLoading(false);
-        }, () => {
-          setSuggestion("无法获取位置，今日也要穿得美美的哦！");
-          setIsWeatherLoading(false);
-        });
-      } catch (err) {
+  
+      if (!navigator.geolocation) {
+        setSuggestion("浏览器不支持地理位置。");
         setIsWeatherLoading(false);
+        return;
       }
+  
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          if (!isMounted) return;
+          try {
+            const { latitude, longitude } = position.coords;
+            const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${latitude}&longitude=${longitude}&current_weather=true`);
+            if (!res.ok) throw new Error('Weather API failed');
+            const data = await res.json();
+            const current = data.current_weather;
+            
+            setWeather({ temp: Math.round(current.temperature), condition: '当前户外' });
+  
+            const weatherDesc = `温度 ${current.temperature}°C`;
+            const aiAdvice = await getWeatherSuggestion(weatherDesc);
+            if (isMounted) setSuggestion(aiAdvice);
+          } catch (error) {
+            console.error("Failed to fetch weather or suggestion:", error);
+            if (isMounted) setSuggestion("获取天气建议失败。");
+          } finally {
+            if (isMounted) setIsWeatherLoading(false);
+          }
+        },
+        (error) => {
+          if (!isMounted) return;
+          console.error("Geolocation error:", error);
+          let message = "无法获取位置，今日也要穿得美美的哦！";
+          if (error.code === error.PERMISSION_DENIED) {
+            message = "请允许访问位置以获取天气建议。";
+          } else if (error.code === error.TIMEOUT) {
+            message = "获取位置信息超时。";
+          }
+          setSuggestion(message);
+          setIsWeatherLoading(false);
+        },
+        { timeout: 8000 } // 8-second timeout for geolocation
+      );
     };
-
+  
     fetchWeatherAndSuggestion();
+  
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const filteredItems = useMemo(() => {
@@ -105,6 +130,9 @@ const WardrobeView: React.FC<WardrobeViewProps> = ({ items, onAddItem, onDeleteI
     });
     setShowAddModal(false);
     setNewItem({ name: '', category: '短袖', image: '', price: '' });
+    // Reset filters to show the newly added item
+    setParentCategory('全部');
+    setSubCategory(null);
   };
 
   const calculateCPW = (price?: number, wearCount?: number) => {
@@ -123,7 +151,7 @@ const WardrobeView: React.FC<WardrobeViewProps> = ({ items, onAddItem, onDeleteI
             <span className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">今日气候</span>
             <div className="flex items-baseline gap-1">
               <span className="text-5xl font-black text-slate-900 tracking-tighter">
-                {isWeatherLoading ? '--' : `${weather?.temp || 0}°`}
+                {isWeatherLoading ? '--' : `${weather?.temp ?? 'N/A'}°`}
               </span>
               <span className="text-sm font-bold text-slate-400">Cel.</span>
             </div>
@@ -238,8 +266,8 @@ const WardrobeView: React.FC<WardrobeViewProps> = ({ items, onAddItem, onDeleteI
       {/* Add Modal */}
       {showAddModal && (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[3rem] w-full max-w-2xl overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-300">
-            <div className="flex flex-col md:flex-row h-auto md:h-[600px]">
+          <div className="bg-white rounded-[3rem] w-full max-w-2xl overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-300 flex flex-col max-h-[90vh]">
+            <div className="flex flex-col md:flex-row h-auto md:h-full overflow-hidden">
               <div className="w-full md:w-5/12 bg-[#F8F9FF] flex flex-col items-center justify-center p-8 border-r border-slate-100">
                 <div className="relative w-full aspect-[3/4] bg-white rounded-3xl border border-slate-200 overflow-hidden flex items-center justify-center group shadow-sm">
                   {newItem.image ? (
@@ -268,7 +296,7 @@ const WardrobeView: React.FC<WardrobeViewProps> = ({ items, onAddItem, onDeleteI
                 )}
               </div>
 
-              <div className="flex-1 p-10 flex flex-col">
+              <div className="flex-1 p-10 flex flex-col overflow-y-auto">
                 <div className="flex justify-between items-center mb-8">
                   <h3 className="text-2xl font-black text-slate-900 tracking-tight">添加单品</h3>
                   <button onClick={() => setShowAddModal(false)} className="text-slate-300 hover:text-slate-900 transition-colors">
