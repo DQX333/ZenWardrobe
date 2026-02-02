@@ -1,0 +1,8 @@
+{
+  "name": "Copy of ZenWardrobe - Your Digital Closet",
+  "description": "A professional-grade electronic wardrobe manager for categorizing clothes and creating stylish outfits using AI-powered insights.",
+  "requestFramePermissions": [
+    "camera",
+    "geolocation"
+  ]
+}
